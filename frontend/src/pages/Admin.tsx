@@ -1,0 +1,13 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import api from "../api";
+import { useAuth } from "../context/AuthContext";
+type AdminUser = { id: number; email: string; role: string; is_active: boolean; created_at: string };
+type AdminRecipe = { id: number; user_id: number; user_email: string; ingredients: string; recipes: { name: string }[]; created_at: string };
+export default function Admin() {
+  const { logout } = useAuth(); const [users, setUsers] = useState<AdminUser[]>([]); const [recipes, setRecipes] = useState<AdminRecipe[]>([]); const [error, setError] = useState<string | null>(null); const [busyId, setBusyId] = useState<number | null>(null);
+  const load = async () => { setError(null); try { const [u,r] = await Promise.all([api.get<AdminUser[]>("/admin/users"),api.get<AdminRecipe[]>("/admin/recipes")]); setUsers(u.data); setRecipes(r.data); } catch (err: any) { setError(err?.response?.data?.detail || "Не удалось загрузить данные."); } };
+  useEffect(() => { load(); }, []);
+  const toggle = async (id: number) => { setBusyId(id); try { await api.patch(`/admin/users/${id}/toggle`); await load(); } catch (err: any) { setError(err?.response?.data?.detail || "Не удалось изменить статус."); } finally { setBusyId(null); } };
+  return <main className="admin-page"><header className="admin-header"><div><div className="eyebrow">HOME CHEF · УПРАВЛЕНИЕ</div><h1>Панель администратора</h1></div><div className="row"><Link to="/" className="text-action">← На главную</Link><button className="logout-button" onClick={logout}>Выйти</button></div></header>{error && <div className="notice-error">{error}</div>}<section className="admin-panel"><h2>Пользователи · {users.length}</h2><table><thead><tr><th>ID</th><th>Email</th><th>Роль</th><th>Регистрация</th><th>Статус</th><th></th></tr></thead><tbody>{users.map((u) => <tr key={u.id}><td>{u.id}</td><td>{u.email}</td><td>{u.role}</td><td>{new Date(u.created_at).toLocaleDateString("ru-RU")}</td><td><span className={`badge ${u.is_active ? "badge-active" : "badge-blocked"}`}>{u.is_active ? "Активен" : "Заблокирован"}</span></td><td><button disabled={busyId === u.id} onClick={() => toggle(u.id)}>{u.is_active ? "Заблокировать" : "Разблокировать"}</button></td></tr>)}</tbody></table></section><section className="admin-panel"><h2>История генераций · {recipes.length}</h2><table><thead><tr><th>ID</th><th>Пользователь</th><th>Ингредиенты</th><th>Рецепты</th><th>Дата</th></tr></thead><tbody>{recipes.map((r) => <tr key={r.id}><td>{r.id}</td><td>{r.user_email}</td><td>{r.ingredients}</td><td>{r.recipes.map((x) => x.name).join(", ")}</td><td>{new Date(r.created_at).toLocaleDateString("ru-RU")}</td></tr>)}</tbody></table></section></main>;
+}
