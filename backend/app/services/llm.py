@@ -4,19 +4,20 @@ from typing import List, Dict, Any
 
 import httpx
 
+from ..schemas import Product
 from ..config import settings
 
 
 SYSTEM_PROMPT = (
     "Ты — опытный повар. Отвечай строго валидным JSON-массивом без markdown и без пояснений. "
     "Каждый элемент — объект с ключами: name (строка), description (строка), "
-    "steps (массив строк — пошаговый рецепт)."
+    "steps (массив строк), items (массив продуктов с полями name, grams — целая масса в граммах, energy — целые ккал на 100 г)."
 )
 
 USER_PROMPT_TEMPLATE = (
     "Предложи 3–5 простых блюд, которые можно приготовить из следующих ингредиентов: "
     "{ingredients}. Верни ответ ТОЛЬКО в виде JSON-массива объектов с полями: "
-    "name, description, steps (массив строк)." "вывод только на руском языке"
+    "name, description, steps, items. Ответ на русском языке."
 )
 
 
@@ -69,10 +70,14 @@ def _normalize(parsed: Any) -> List[Dict[str, Any]]:
             steps = [str(s).strip() for s in steps_raw if str(s).strip()]
         else:
             steps = []
-        if not name:
+        if not name or not steps or not isinstance(item.get("items"), list) or not item["items"]:
+            continue
+        try:
+            products = [Product.model_validate(x).model_dump() for x in item["items"]]
+        except ValueError:
             continue
         result.append(
-            {"name": name, "description": description, "steps": steps or ["Приготовьте по вкусу."]}
+            {"name": name, "description": description, "steps": steps, "items": products}
         )
 
     if not result:
@@ -81,7 +86,19 @@ def _normalize(parsed: Any) -> List[Dict[str, Any]]:
     return result
 
 
-async def generate_recipes(ingredients: str) -> List[Dict[str, Any]]:
+async def generate_recipes(ingredients: str, local: bool = False) -> List[Dict[str, Any]]:
+    if local:
+        try:
+            async with httpx.AsyncClient(timeout=180, trust_env=False) as client:
+                response = await client.post(settings.OLLAMA_URL, json={
+                    "model": settings.OLLAMA_MODEL, "stream": False, "think": False,
+                    "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                                 {"role": "user", "content": USER_PROMPT_TEMPLATE.format(ingredients=ingredients)}]})
+                response.raise_for_status()
+                result = _normalize(_extract_json(response.json()["message"]["content"]))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("Проверьте Ollama и модель или выберите каталог.") from exc
+        return [dict(r, source="Ollama") for r in result]
     if not settings.OPENROUTER_API_KEY:
         raise ValueError("OPENROUTER_API_KEY не задан в переменных окружения")
 
@@ -108,7 +125,7 @@ async def generate_recipes(ingredients: str) -> List[Dict[str, Any]]:
         raise ValueError(f"Ошибка соединения с OpenRouter: {exc}") from exc
 
     if response.status_code != 200:
-        raise ValueError(f"OpenRouter вернул {response.status_code}: {response.text[:300]}")
+        raise ValueError(f"OpenRouter вернул {response.status_code}")
 
     try:
         data = response.json()
@@ -121,4 +138,4 @@ async def generate_recipes(ingredients: str) -> List[Dict[str, Any]]:
         raise ValueError("Неожиданный формат ответа OpenRouter") from exc
 
     parsed = _extract_json(content)
-    return _normalize(parsed)
+    return [dict(r, source="OpenRouter") for r in _normalize(parsed)]

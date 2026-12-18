@@ -30,10 +30,19 @@ class Token(BaseModel):
 
 
 class RecipeRequest(BaseModel):
+    mode: str = Field(default="auto", pattern="^(auto|book|ollama|cloud)$")
     ingredients: str = Field(min_length=1, max_length=2000)
 
 
+class Product(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    grams: int = Field(gt=0, le=10000)
+    energy: int = Field(ge=0, le=900)
+
+
 class RecipeItem(BaseModel):
+    source: str = ""
+    items: List[Product] = []
     name: str
     description: str
     steps: List[str]

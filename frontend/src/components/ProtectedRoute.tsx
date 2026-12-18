@@ -10,7 +10,7 @@ type Props = {
 export default function ProtectedRoute({ children, adminOnly = false }: Props) {
   const { token, user, loading } = useAuth();
 
-  if (loading) {
+  if (loading || (token && !user)) {
     return <div style={{ padding: 24 }}>Загрузка…</div>;
   }
 

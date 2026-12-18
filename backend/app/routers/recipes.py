@@ -8,7 +8,7 @@ from .. import crud, schemas
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import User, Recipe
-from ..services import llm
+from ..services import llm, book
 
 router = APIRouter()
 
@@ -36,12 +36,18 @@ async def generate(
     if not ingredients:
         raise HTTPException(status_code=400, detail="Список ингредиентов не может быть пустым")
 
+    if payload.mode == "book" or (payload.mode == "auto" and not llm.settings.OPENROUTER_API_KEY):
+        recipes = book.search(ingredients)
+        if not recipes:
+            raise HTTPException(400, "Нет совпадений. Попробуйте яйца, сыр, помидоры или выберите ИИ.")
+        row = crud.save_recipe(db, current_user.id, ingredients, recipes)
+        return _to_response(row)
     try:
-        recipes = await llm.generate_recipes(ingredients)
+        recipes = await llm.generate_recipes(ingredients, payload.mode == "ollama")
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Внутренняя ошибка LLM: {exc}")
+        raise HTTPException(status_code=500, detail="Ошибка генерации")
 
     row = crud.save_recipe(db, current_user.id, ingredients, recipes)
     return _to_response(row)
