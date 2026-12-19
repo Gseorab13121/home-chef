@@ -40,6 +40,9 @@ section:not(.cover) h1{margin-bottom:4cqw}
 .comparison{display:grid;grid-template-columns:1fr 1fr;gap:6cqw;margin-top:4.7cqw}
 .comparison strong{display:block;color:#102852;font-size:5.2cqw;letter-spacing:-.16cqw;margin:1.1cqw 0 1.4cqw}
 .comparison div:last-child strong{color:#17499e}
+.points{display:grid;height:32.5cqw;grid-auto-rows:1fr}
+.points h2{margin:0;display:flex;align-items:center;font-size:2.85cqw;color:#17499e;border-top:1px solid #d5e0f0}
+section:not(.cover) h1{margin-bottom:3.3cqw}
 </style>
 <main>
 <section class="cover">
@@ -50,37 +53,36 @@ section:not(.cover) h1{margin-bottom:4cqw}
 </section>
 <section>
 <h1>Проблема выбора блюда</h1>
-<div class="stack">
-<div><h2>Ограниченный набор продуктов</h2><p>Студенту нужно приготовить ужин из того, что уже есть дома. Название подходящего блюда заранее неизвестно.</p></div>
-<div><h2>Ручная проверка рецептов</h2><p>Приходится открывать каждый рецепт и сравнивать его состав с содержимым холодильника.</p></div>
-<div><h2>Порядок результатов</h2><p>Рецепт с большим числом совпадений может требовать дополнительных покупок, даже если в каталоге есть полностью подходящее блюдо.</p></div>
+<div class="points">
+<h2>Ограниченный набор продуктов</h2>
+<h2>Ручная проверка рецептов</h2>
+<h2>Порядок результатов</h2>
 </div></section>
 <section>
 <h1>Решение и функции Home Chef</h1>
-<div class="columns">
-<div><h2>Поиск по продуктам</h2><p>Пользователь вводит список продуктов. Каталог первым показывает блюда, для которых всё есть.</p></div>
-<div><h2>Генерация рецептов</h2><p>Локальная модель предлагает пять или шесть блюд с пошаговыми инструкциями.</p></div>
-<div><h2>Калорийность порции</h2><p>Приложение рассчитывает энергетическую ценность блюда и делит её на число порций.</p></div>
-<div><h2>История и избранное</h2><p>Пользователь может сохранить рецепт и открыть его без повторной генерации.</p></div>
+<div class="points">
+<h2>Поиск по продуктам</h2>
+<h2>Генерация рецептов</h2>
+<h2>Калорийность порции</h2>
+<h2>История и избранное</h2>
 </div></section>
 <section>
 <h1>Реализация и роль ИИ</h1>
-<table><thead><tr><th>Компонент</th><th>Назначение</th></tr></thead><tbody>
-<tr><td>React и TypeScript</td><td>Показ рецептов и расчёт калорийности порции.</td></tr>
-<tr><td>FastAPI и SQLite</td><td>Поиск по каталогу и хранение истории запросов.</td></tr>
-<tr><td>Qwen3 8B и Ollama</td><td>Генерация рецептов на компьютере пользователя.</td></tr>
-<tr><td>Codex и MCP</td><td>Доработка кода и поиск документации через Microsoft Learn MCP.</td></tr>
-<tr><td>Навык chef-check</td><td>Проверка истории и закладок после перезапуска приложения.</td></tr></tbody></table>
-</section>
+<div class="points">
+<h2>React и TypeScript</h2>
+<h2>FastAPI и SQLite</h2>
+<h2>Qwen3 8B и Ollama</h2>
+<h2>Codex и MCP</h2>
+<h2>Навык chef-check</h2>
+</div></section>
 <section>
 <h1>Дальнейшее развитие</h1>
-<div class="columns">
-<div><h2>Вегетарианское и веганское меню</h2><p>Учитывать выбранный тип питания при поиске и генерации рецептов.</p></div>
-<div><h2>Персональные ограничения</h2><p>Сохранять в профиле список продуктов, которые пользователь хочет исключить из рецептов.</p></div>
-<div><h2>Учёт запасов</h2><p>Сравнивать количество продуктов в холодильнике с расходом на нужное число порций.</p></div>
-<div><h2>Планирование на неделю</h2><p>Составлять меню с учётом желаемой калорийности и собирать недостающие продукты в список покупок.</p></div>
-</div>
-</section>
+<div class="points">
+<h2>Вегетарианское и веганское меню</h2>
+<h2>Персональные ограничения</h2>
+<h2>Учёт запасов</h2>
+<h2>Планирование на неделю</h2>
+</div></section>
 <nav><button aria-label="Назад" onclick="go(-1)">←</button><button aria-label="Вперёд" onclick="go(1)">→</button><button aria-label="Полный экран" onclick="full()">⛶</button></nav>
 </main>
 <script>
