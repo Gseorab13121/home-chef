@@ -37,6 +37,9 @@ section:not(.cover) h1{margin-bottom:4cqw}
 .stack{gap:3.3cqw}
 .columns{row-gap:4.7cqw}
 .nums td{padding-block:1.35cqw}
+.comparison{display:grid;grid-template-columns:1fr 1fr;gap:6cqw;margin-top:4.7cqw}
+.comparison strong{display:block;color:#102852;font-size:5.2cqw;letter-spacing:-.16cqw;margin:1.1cqw 0 1.4cqw}
+.comparison div:last-child strong{color:#17499e}
 </style>
 <main>
 <section class="cover">
@@ -70,13 +73,12 @@ section:not(.cover) h1{margin-bottom:4cqw}
 <tr><td>Навык chef-check</td><td>Проверка истории и закладок после перезапуска приложения.</td></tr></tbody></table>
 </section>
 <section>
-<h1>Результаты проверки алгоритма</h1>
-<p class="desc">Для сравнения двух методов использованы 32 рецепта и 1 760 запросов.</p>
-<table class="nums"><thead><tr><th>Критерий успеха</th><th>По числу<br>совпадений</th><th>По числу недостающих<br>продуктов</th></tr></thead><tbody>
-<tr><td>Полный запрос. Первое блюдо доступно</td><td>32 из 32</td><td>32 из 32</td></tr>
-<tr><td>Добавлен продукт. Первое блюдо доступно</td><td>1 605 из 1 609</td><td>1 609 из 1 609</td></tr>
-<tr><td>Убран продукт. Исходный рецепт на первом месте</td><td>109 из 119</td><td>110 из 119</td></tr>
-</tbody></table>
+<h1>Подходит ли первый рецепт в списке?</h1>
+<p>Для каждого из 1 609 тестовых запросов в каталоге был подходящий рецепт. Ошибкой считали случай, когда для первого рецепта нужно было что-то докупить.</p>
+<div class="comparison">
+<div><h2>Поиск по числу совпадений</h2><strong>4 ошибки</strong><p>При равном числе совпадений побеждал рецепт, который стоял в каталоге раньше.</p></div>
+<div><h2>Поиск Home Chef</h2><strong>0 ошибок</strong><p>Приоритет получал рецепт, для которого не нужно ничего докупать.</p></div>
+</div>
 </section>
 <section>
 <h1>Дальнейшее развитие</h1>
