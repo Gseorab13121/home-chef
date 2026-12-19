@@ -30,7 +30,7 @@ class Token(BaseModel):
 
 
 class RecipeRequest(BaseModel):
-    mode: str = Field(default="auto", pattern="^(auto|book|ollama|cloud)$")
+    mode: str = Field(default="ollama", pattern="^(book|ollama)$")
     ingredients: str = Field(min_length=1, max_length=2000)
 
 

@@ -1,5 +1,13 @@
 #!/bin/bash
 set -eu
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if ! curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+  if command -v brew >/dev/null && command -v ollama >/dev/null; then
+    brew services start ollama || echo "Ollama недоступна. Можно выбрать каталог."
+  else
+    echo "Для Qwen установите Ollama по инструкции README.md. Каталог доступен без неё."
+  fi
+fi
 cd "$(dirname "$0")"
 if [ ! -x backend/.venv/bin/python ]; then
   python3.12 -m venv backend/.venv

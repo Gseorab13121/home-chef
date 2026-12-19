@@ -1,0 +1,7 @@
+{
+  "model": "qwen3:8b",
+  "query": "яйца, сыр, помидоры, зелень, курица, рис, картофель, шампиньоны, лосось, кабачок",
+  "mode": "generate_recipes",
+  "status": "timeout",
+  "timeout_seconds": 180
+}

@@ -1,3 +1,12 @@
+import DishPoster from "./DishPoster";
+import {
+  Heart,
+  ArrowUpRight,
+  LogOut,
+  X,
+  ChevronDown,
+  ChefHat,
+} from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../api";
@@ -21,6 +30,9 @@ type Favorite = RecipeItem & {
   ingredients: string;
   savedAt: string;
 };
+const meals = ["Завтрак", "Обед", "Ужин"] as const;
+type Meal = (typeof meals)[number];
+type Menus = Record<Meal, RecipeItem[]>;
 type Section = "discover" | "history" | "favorites";
 
 const dateLabel = (value: string) =>
@@ -30,10 +42,16 @@ const dateLabel = (value: string) =>
   });
 const favoriteKey = (userId: number) => `smart-fridge:favorites:${userId}`;
 
+function recipeCount(n: number) {
+  return (
+    n + (n === 1 ? " рецепт" : n >= 2 && n <= 4 ? " рецепта" : " рецептов")
+  );
+}
+
 export default function Home() {
   const { user, logout } = useAuth();
   const [section, setSection] = useState<Section>("discover");
-  const [mode, setMode] = useState("book");
+  const [mode, setMode] = useState("ollama");
   const [ingredients, setIngredients] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +67,8 @@ export default function Home() {
       return [];
     }
   });
+  const [menus, setMenus] = useState<Menus | null>(null);
+  const [meal, setMeal] = useState<Meal | null>(null);
   const [historySearch, setHistorySearch] = useState("");
 
   useEffect(() => {
@@ -80,37 +100,66 @@ export default function Home() {
     );
   }, [history, historySearch]);
 
-  const onSubmit = async (event: FormEvent) => {
+  const previous = mode === "ollama" && !loading && ingredients.trim()
+    ? history.find((item) =>
+        item.ingredients.trim().toLowerCase() === ingredients.trim().toLowerCase() &&
+        item.recipes.length >= 5 && item.recipes.every((r) => r.source === "Qwen3 8B"))
+    : undefined;
+
+  const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (previous && previous.id !== current?.id) {
+      openHistory(previous);
+      requestAnimationFrame(() => document.querySelector(".results-section")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      return;
+    }
+    void searchRecipes(mode);
+  };
+
+  const [pending, setPending] = useState<AbortController | null>(null);
+  const searchRecipes = async (source: string) => {
+    const controller = new AbortController();
     if (!ingredients.trim()) {
-      setError("Добавьте хотя бы один ингредиент.");
+      setError("Добавь хотя бы один ингредиент.");
       return;
     }
     setError(null);
+    pending?.abort();
+    setPending(controller);
     setLoading(true);
     setSelected(null);
     try {
       const { data } = await api.post<RecipeResponse>("/recipes/generate", {
-        mode,
+        mode: source,
         ingredients: ingredients.trim(),
-      });
+      }, {signal: controller.signal});
+      if (controller.signal.aborted) return;
+      setMeal(null);
       setCurrent(data);
+      requestAnimationFrame(() =>
+        document
+          .querySelector(".results-section")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
       setHistory((items) => [data, ...items]);
       setSection("discover");
     } catch (err: any) {
+      if (controller.signal.aborted) return;
       setError(
         typeof err?.response?.data?.detail === "string"
           ? err.response.data.detail
-          : "Не удалось создать рецепты. Проверьте подключение и API-ключ.",
+          : "Не удалось создать рецепты. Проверь запуск Home Chef на компьютере.",
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {setLoading(false); setPending(null);}
     }
   };
 
   const openHistory = (item: RecipeResponse) => {
     setIngredients(item.ingredients);
     setError(null);
+    setMeal(null);
     setCurrent(item);
     setSelected(null);
     setSection("discover");
@@ -157,172 +206,232 @@ export default function Home() {
     }
   };
 
-  const activeRecipes =
-    section === "favorites" ? favorites : current?.recipes || [];
-  const activeSourceId = current?.id || 0;
+  async function openMeal(label: Meal) {
+    setSelected(null);
+    setError(null);
+    setLoading(true);
+    try {
+      const data = menus ?? (await api.get<Menus>("/recipes/menus")).data;
+      setMenus(data);
+      setMeal(label);
+      setCurrent(null);
+      requestAnimationFrame(() =>
+        document
+          .querySelector(".inspiration")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
+    } catch {
+      setError("Не удалось открыть меню. Проверь подключение к Home Chef.");
+    } finally {
+      setLoading(false);
+    }
+  }
+  const activeRecipes = meal && menus ? menus[meal] : current?.recipes || [];
+  const activeSourceId = current?.id ?? 0;
+  const sourceLabel = meal ?? current?.ingredients ?? "";
+
+  useEffect(() => {
+    function dismiss(event: Event) {
+      const menu = document.querySelector<HTMLDetailsElement>(".account[open]");
+      if (menu && event.target instanceof Node && !menu.contains(event.target))
+        menu.open = false;
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, []);
+  function fill(products: string) {
+    setIngredients(products);
+    setError(null);
+    const pantry = document.getElementById("pantry");
+    pantry?.focus({ preventScroll: true });
+    pantry?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  function navigateSection(next: Section) {
+    setSelected(null);
+    setSection(next);
+    window.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    if (!selected) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelected(null);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [selected]);
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <Link to="/" className="brand">
-          <span className="brand-mark">H</span>
-          <span>
-            home<span className="brand-light">chef</span>
-            <small>УМНЫЙ ХОЛОДИЛЬНИК</small>
-          </span>
-        </Link>
-        <div className="side-label">МЕНЮ</div>
-        <button
-          className={`nav-item ${section === "discover" ? "active" : ""}`}
-          onClick={() => setSection("discover")}
-        >
-          <span className="nav-icon">✳</span>Найти рецепт
-        </button>
-        <button
-          className={`nav-item ${section === "history" ? "active" : ""}`}
-          onClick={() => setSection("history")}
-        >
-          <span className="nav-icon">◷</span>История{" "}
-          <span className="nav-count">{history.length}</span>
-        </button>
-        <button
-          className={`nav-item ${section === "favorites" ? "active" : ""}`}
-          onClick={() => setSection("favorites")}
-        >
-          <span className="nav-icon">♡</span>Избранное{" "}
-          <span className="nav-count">{favorites.length}</span>
-        </button>
-        <div className="sidebar-bottom">
-          <div className="profile">
-            <div className="avatar">
-              {user?.email?.[0]?.toUpperCase() || "U"}
-            </div>
-            <div className="profile-copy">
-              <strong>{user?.email?.split("@")[0]}</strong>
-              <span>{user?.email}</span>
-            </div>
-          </div>
-          {user?.role === "admin" && (
-            <Link className="admin-link" to="/admin">
-              Панель администратора ↗
-            </Link>
-          )}
-          <button className="logout-button" onClick={logout}>
-            Выйти из аккаунта <span>↗</span>
+      <header className="top">
+        <div className="bar">
+          <button className="brand" onClick={() => navigateSection("discover")}>
+            Home Chef!{" "}
           </button>
+          <nav aria-label="Основное меню">
+            {(
+              [
+                { id: "discover", label: "Рецепты" },
+                { id: "history", label: "История" },
+                { id: "favorites", label: "Избранное" },
+              ] as const
+            ).map(({ id, label }) => (
+              <button
+                key={id}
+                className={`nav-item ${section === id ? "active" : ""}`}
+                aria-current={section === id ? "page" : undefined}
+                onClick={() => navigateSection(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <details
+            className="account"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") e.currentTarget.open = false;
+            }}
+          >
+            <summary aria-label="Мой аккаунт">
+              <span className="avatar">{user?.email[0].toUpperCase()}</span>
+              <ChevronDown size={16} />
+            </summary>
+            <div>
+              <strong>{user?.email}</strong>
+              {user?.role === "admin" && (
+                <Link to="/admin">
+                  Панель администратора <ArrowUpRight size={17} />
+                </Link>
+              )}
+              <button onClick={logout}>
+                Выйти <LogOut size={16} />
+              </button>
+            </div>
+          </details>
         </div>
-      </aside>
-
+      </header>
       <main className="main-area">
-        <header className="mobile-header">
-          <Link to="/" className="brand">
-            <span className="brand-mark">H</span>homechef
-          </Link>
-          <button className="logout-button" onClick={logout}>
-            Выйти
-          </button>
-        </header>
         <div className="content-wrap">
           {section === "discover" && (
             <>
-              <div className="eyebrow">ВАШ ЛИЧНЫЙ ПОМОЩНИК НА КУХНЕ</div>
-              <div className="hero-heading">
-                <div>
+              <div className="cover">
+                <form className="ingredient-panel" onSubmit={onSubmit}>
                   <h1>
-                    Что сегодня <em>приготовим?</em>
+                    Что будем
+                    <br />
+                    готовить?
                   </h1>
-                  <p>
-                    Расскажите, что есть в холодильнике — подберём идеи для
-                    вкусного ужина.
-                  </p>
-                </div>
-                <div className="hero-art" aria-hidden="true">
-                  <span>✳</span>
-                  <span>◒</span>
-                  <span>✦</span>
-                </div>
-              </div>
-              <form className="ingredient-panel" onSubmit={onSubmit}>
-                <div className="panel-top">
-                  <div>
-                    <span className="step-number">01</span>
-                    <div>
-                      <h2>Что есть под рукой?</h2>
-                      <p>Перечислите продукты через запятую</p>
-                    </div>
+                  <div className="panel-top">
+                    <label htmlFor="pantry">Что есть в холодильнике?</label>
+                    {ingredients && (
+                      <button type="button" onClick={() => setIngredients("")}>
+                        <X size={15} /> Очистить
+                      </button>
+                    )}
                   </div>
-                  <span className="optional-tag">ВАШИ ПРОДУКТЫ</span>
-                </div>
-                <textarea
-                  maxLength={2000}
-                  aria-label="Продукты"
-                  value={ingredients}
-                  onChange={(e) => setIngredients(e.target.value)}
-                  placeholder="Например: курица, помидоры, сыр, рис, чеснок..."
-                  rows={3}
-                />
+                  <textarea
+                    id="pantry"
+                    maxLength={2000}
+                    aria-label="Продукты"
+                    value={ingredients}
+                    onChange={(e) => setIngredients(e.target.value)}
+                    placeholder="Яйца, сыр, помидоры…"
+                    rows={2}
+                  />
+                  <div className="form-footer">
+                    <div className="picker">
+                      <select
+                        className="source"
+                        disabled={loading}
+                        aria-label="Источник рецептов"
+                        value={mode}
+                        onChange={(e) => setMode(e.target.value)}
+                      >
+                        <option value="ollama">Qwen3 8B</option>
+                        <option value="book">Каталог</option>
+                      </select>
+                      <ChevronDown size={15} />
+                    </div>
+                    <button
+                      className="primary-button"
+                      type="submit"
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <>
+                          <span className="spinner" />{" "}
+                          {mode === "ollama"
+                            ? "Готовим 5–6 идей…"
+                            : "Подбираем…"}
+                        </>
+                      ) : (
+                        <>
+                          {mode === "ollama"
+                            ? previous
+                              ? previous.id === current?.id ? "Новые варианты" : "Открыть готовые"
+                              : "Найти 5–6 блюд"
+                            : "Подобрать рецепты"}{" "}
+                          <span>→</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+                <DishPoster fill={fill} />
+              </div>
+              {mode === "ollama" && (loading || error) && ingredients.trim() && (
+                <button type="button" className="primary-button" onClick={() => {
+                  setMode("book");
+                  void searchRecipes("book");
+                }}>Показать из каталога без ожидания →</button>
+              )}
+              {error && <div className="notice-error">{error}</div>}
+              <section className="inspiration">
+                <h2>Готовые рецепты</h2>
                 <div className="samples">
-                  {[
-                    "Яйца, сыр, помидоры",
-                    "Овсянка, молоко, банан",
-                    "Рис, курица",
-                  ].map((x) => (
+                  {meals.map((label) => (
                     <button
                       type="button"
-                      key={x}
-                      onClick={() => setIngredients(x)}
+                      disabled={loading}
+                      key={label}
+                      aria-pressed={meal === label}
+                      onClick={() => openMeal(label)}
                     >
-                      {x}
+                      <strong>{label}</strong>
+                      <ArrowUpRight size={30} />
                     </button>
                   ))}
                 </div>
-                <div className="form-footer">
-                  <select
-                    className="source"
-                    aria-label="Источник рецептов"
-                    value={mode}
-                    onChange={(e) => setMode(e.target.value)}
-                  >
-                    <option value="book">Каталог · без интернета</option>
-                    <option value="ollama">Ollama · локальный ИИ</option>
-                    <option value="cloud">
-                      OpenRouter · отправить в облако
-                    </option>
-                  </select>
-                  <button
-                    className="primary-button"
-                    type="submit"
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <>
-                        <span className="spinner" /> Подбираем...
-                      </>
-                    ) : (
-                      <>
-                        Подобрать рецепты <span>→</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-              {error && <div className="notice-error">{error}</div>}
-              {current ? (
+              </section>
+              {(current || meal) && (
                 <section className="results-section">
                   <div className="section-heading">
                     <div>
-                      <div className="eyebrow">ПОДБОРКА #{current.id}</div>
-                      <h2>Идеи из ваших продуктов</h2>
-                      <p>Ингредиенты: {current.ingredients}</p>
+                      <div className="eyebrow">
+                        {current ? "ПОДБОРКА #" + current.id : "КАТАЛОГ"} ·{" "}
+                        {recipeCount(activeRecipes.length)}
+                      </div>
+                      <h2>
+                        {meal
+                          ? "На " + meal.toLowerCase()
+                          : "Что можно приготовить"}
+                      </h2>
+                      {current && <p>Ингредиенты: {current.ingredients}</p>}
                     </div>
-                    <span className="result-date">
-                      {dateLabel(current.created_at)}
-                    </span>
+                    {current && (
+                      <span className="result-date">
+                        {dateLabel(current.created_at)}
+                      </span>
+                    )}
                   </div>
                   <RecipeGrid
                     recipes={activeRecipes as RecipeItem[]}
                     sourceId={activeSourceId}
-                    ingredients={current.ingredients}
+                    ingredients={sourceLabel}
                     selected={selected}
                     onSelect={setSelected}
                     isFavorite={isFavorite}
@@ -334,41 +443,33 @@ export default function Home() {
                       onClose={() => setSelected(null)}
                       isFavorite={isFavorite(selected, activeSourceId)}
                       onFavorite={() =>
-                        toggleFavorite(
-                          selected,
-                          activeSourceId,
-                          current.ingredients,
-                        )
+                        toggleFavorite(selected, activeSourceId, sourceLabel)
                       }
                     />
                   )}
                 </section>
-              ) : (
-                <div className="empty-intro">
-                  <div className="empty-icon">✳</div>
-                  <h3>Вдохновение начинается с простого</h3>
-                  <p>
-                    Выберите пример или введите продукты. В рецепте можно
-                    разделить блюдо на порции.
-                  </p>
-                </div>
               )}
             </>
           )}
 
           {section === "history" && (
             <>
-              <div className="eyebrow">ВАШИ ПРЕДЫДУЩИЕ ПОДБОРКИ</div>
+              <div className="eyebrow">ПРЕДЫДУЩИЕ ПОДБОРКИ</div>
               <div className="section-heading page-heading">
                 <div>
                   <h1>
                     История <em>запросов</em>
                   </h1>
-                  <p>Все подборки рецептов, которые вы создавали раньше.</p>
+                  <p>Найди прошлую подборку по продукту или названию блюда.</p>
                 </div>
                 <span className="stat-pill">
                   {history.length}{" "}
-                  {history.length === 1 ? "подборка" : "подборок"}
+                  {new Intl.PluralRules("ru").select(history.length) === "one"
+                    ? "подборка"
+                    : new Intl.PluralRules("ru").select(history.length) ===
+                        "few"
+                      ? "подборки"
+                      : "подборок"}
                 </span>
               </div>
               <div className="search-box">
@@ -392,7 +493,7 @@ export default function Home() {
                         </span>
                         <strong>{item.ingredients}</strong>
                         <span className="history-meta">
-                          {item.recipes.length} рецепта ·{" "}
+                          {recipeCount(item.recipes.length)} ·{" "}
                           {item.recipes
                             .slice(0, 3)
                             .map((r) => r.name)
@@ -412,7 +513,7 @@ export default function Home() {
               ) : (
                 <EmptyState
                   title="История пока пуста"
-                  text="Создайте первую подборку — она появится здесь."
+                  text="Создай первую подборку — она появится здесь."
                 />
               )}
             </>
@@ -424,7 +525,7 @@ export default function Home() {
               <div className="section-heading page-heading">
                 <div>
                   <h1>
-                    Ваше <em>избранное</em>
+                    Твоё <em>избранное</em>
                   </h1>
                   <p>Рецепты, к которым хочется вернуться.</p>
                 </div>
@@ -455,7 +556,7 @@ export default function Home() {
               ) : (
                 <EmptyState
                   title="Здесь будет самое вкусное"
-                  text="Нажимайте на сердечко у понравившихся рецептов, чтобы сохранить их здесь."
+                  text="Нажми на сердечко в карточке, чтобы сохранить рецепт."
                 />
               )}
               {selected && (
@@ -474,9 +575,7 @@ export default function Home() {
             </>
           )}
         </div>
-        <footer className="footer-note">
-          С любовью к домашней кухне <span>✳</span>
-        </footer>
+        <footer className="footer-note">Home Chef!</footer>
       </main>
     </div>
   );
@@ -507,16 +606,21 @@ function RecipeGrid({
           key={`${recipe.name}-${index}`}
         >
           <div className={`recipe-visual visual-${index % 4}`}>
-            <span className="visual-number">0{index + 1}</span>
-            <span className="visual-symbol">
-              {["◒", "✳", "◈", "✦"][index % 4]}
-            </span>
+            <span className="number">{String(index + 1).padStart(2, "0")}</span>
             <button
               className={`favorite-button ${isFavorite(recipe, sourceId) ? "saved" : ""}`}
-              title="В избранное"
+              title={
+                isFavorite(recipe, sourceId)
+                  ? "Убрать из избранного"
+                  : "В избранное"
+              }
+              aria-pressed={isFavorite(recipe, sourceId)}
               onClick={() => onFavorite(recipe, sourceId, ingredients)}
             >
-              {isFavorite(recipe, sourceId) ? "♥" : "♡"}
+              <Heart
+                size={19}
+                fill={isFavorite(recipe, sourceId) ? "currentColor" : "none"}
+              />
             </button>
           </div>
           <div className="recipe-card-body">
@@ -590,7 +694,9 @@ function RecipeDetail({
 function EmptyState({ title, text }: { title: string; text: string }) {
   return (
     <div className="empty-state">
-      <div className="empty-icon">✳</div>
+      <div className="empty-icon">
+        <ChefHat />
+      </div>
       <h3>{title}</h3>
       <p>{text}</p>
     </div>
@@ -637,7 +743,7 @@ function Nutrition({ recipe }: { recipe: RecipeItem }) {
         Масса указана на всё блюдо.{" "}
         {recipe.source === "Каталог"
           ? "Средние значения для сырых продуктов."
-          : "Оценка ИИ. Сверьте с упаковкой."}
+          : "Оценка ИИ. Сверьте с упаковкой. Проверьте состав и готовность продуктов перед подачей."}
       </small>
     </section>
   );

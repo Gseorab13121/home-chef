@@ -1,7 +1,7 @@
 import json
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .. import crud, schemas
@@ -29,6 +29,7 @@ def _to_response(row) -> dict:
 @router.post("/generate", response_model=schemas.RecipeResponse)
 async def generate(
     payload: schemas.RecipeRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -36,14 +37,14 @@ async def generate(
     if not ingredients:
         raise HTTPException(status_code=400, detail="Список ингредиентов не может быть пустым")
 
-    if payload.mode == "book" or (payload.mode == "auto" and not llm.settings.OPENROUTER_API_KEY):
+    if payload.mode == "book":
         recipes = book.search(ingredients)
         if not recipes:
             raise HTTPException(400, "Нет совпадений. Попробуйте яйца, сыр, помидоры или выберите ИИ.")
         row = crud.save_recipe(db, current_user.id, ingredients, recipes)
         return _to_response(row)
     try:
-        recipes = await llm.generate_recipes(ingredients, payload.mode == "ollama")
+        recipes = await llm.generate_recipes(ingredients, request.is_disconnected)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     except Exception as exc:
@@ -78,3 +79,8 @@ def delete_history_item(
     db.delete(row)
     db.commit()
     return None
+
+
+@router.get("/menus", response_model=dict[str, List[schemas.RecipeItem]])
+def ready_menus(current_user: User = Depends(get_current_user)):
+    return book.menus()

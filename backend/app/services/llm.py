@@ -1,141 +1,100 @@
+import asyncio
 import json
-import re
-from typing import List, Dict, Any
+import os
+from typing import List
 
 import httpx
+from pydantic import BaseModel, Field
 
 from ..schemas import Product
-from ..config import settings
 
 
-SYSTEM_PROMPT = (
-    "Ты — опытный повар. Отвечай строго валидным JSON-массивом без markdown и без пояснений. "
-    "Каждый элемент — объект с ключами: name (строка), description (строка), "
-    "steps (массив строк), items (массив продуктов с полями name, grams — целая масса в граммах, energy — целые ккал на 100 г)."
-)
-
-USER_PROMPT_TEMPLATE = (
-    "Предложи 3–5 простых блюд, которые можно приготовить из следующих ингредиентов: "
-    "{ingredients}. Верни ответ ТОЛЬКО в виде JSON-массива объектов с полями: "
-    "name, description, steps, items. Ответ на русском языке."
-)
+class Dish(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=240)
+    items: List[Product] = Field(min_length=1, max_length=15)
+    steps: List[str] = Field(min_length=2, max_length=10)
 
 
-def _extract_json(text: str) -> Any:
-    text = (text or "").strip()
-
-    try:
-        return json.loads(text)
-    except Exception:
-        pass
-
-    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL | re.IGNORECASE)
-    if m:
-        try:
-            return json.loads(m.group(1).strip())
-        except Exception:
-            pass
-
-    start = text.find("[")
-    end = text.rfind("]")
-    if start != -1 and end != -1 and end > start:
-        try:
-            return json.loads(text[start : end + 1])
-        except Exception:
-            pass
-
-    raise ValueError("Не удалось распарсить JSON из ответа LLM")
+class Menu(BaseModel):
+    recipes: List[Dish] = Field(min_length=5, max_length=6)
 
 
-def _normalize(parsed: Any) -> List[Dict[str, Any]]:
-    if isinstance(parsed, dict):
-        if "recipes" in parsed and isinstance(parsed["recipes"], list):
-            parsed = parsed["recipes"]
-        else:
-            raise ValueError("Ожидался JSON-массив рецептов")
-
-    if not isinstance(parsed, list):
-        raise ValueError("Ожидался JSON-массив рецептов")
-
-    result: List[Dict[str, Any]] = []
-    for item in parsed:
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("name", "")).strip()
-        description = str(item.get("description", "")).strip()
-        steps_raw = item.get("steps", [])
-        if isinstance(steps_raw, str):
-            steps = [s.strip() for s in steps_raw.split("\n") if s.strip()]
-        elif isinstance(steps_raw, list):
-            steps = [str(s).strip() for s in steps_raw if str(s).strip()]
-        else:
-            steps = []
-        if not name or not steps or not isinstance(item.get("items"), list) or not item["items"]:
-            continue
-        try:
-            products = [Product.model_validate(x).model_dump() for x in item["items"]]
-        except ValueError:
-            continue
-        result.append(
-            {"name": name, "description": description, "steps": steps, "items": products}
-        )
-
-    if not result:
-        raise ValueError("LLM не вернул ни одного валидного рецепта")
-
-    return result
+# Docker Desktop on macOS can reach the same Mac through its host alias.
+HOST = "host.docker.internal" if os.path.isfile("/.dockerenv") else "127.0.0.1"
+URL = f"http://{HOST}:11434/api/chat"
+MODEL = "qwen3:8b"
+PROMPT = """Ты повар. Предложи 6 разных простых блюд из продуктов пользователя. Каждое блюдо должно отличаться способом приготовления или составом, не повторяй одно блюдо с другим названием. Можно использовать часть списка.
+Пиши только по-русски. Яйца, мясо и рыбу обязательно готовь до полной готовности. Даже из одного продукта предложи разные способы приготовления. Не предлагай бутерброды без хлеба. Сначала предлагай блюда только из указанных продуктов, воды и соли. Если вариантов мало, можно добавить один доступный продукт на блюдо. В этом случае начни description со слов «Нужно добавить — » и назови его. Не нарушай ограничения пользователя.
+В description укажи только время, например «25 мин», и недостающий продукт, если он есть. В items укажи каждый ингредиент
+один раз, grams — массу в граммах на всё блюдо до приготовления, energy —
+ккал на 100 граммов продукта. В steps дай конкретные шаги со временем и способом
+приготовления. Количество продуктов указывай только в items. В шагах не повторяй массу или число штук. Используй все продукты из items. Не нумеруй шаги. Выбирай простые рецепты из 2–4 продуктов. Пиши по 2 коротких шага на блюдо, без вводных фраз. Не добавляй отступы в JSON. Верни JSON с полем recipes."""
 
 
-async def generate_recipes(ingredients: str, local: bool = False) -> List[Dict[str, Any]]:
-    if local:
-        try:
-            async with httpx.AsyncClient(timeout=180, trust_env=False) as client:
-                response = await client.post(settings.OLLAMA_URL, json={
-                    "model": settings.OLLAMA_MODEL, "stream": False, "think": False,
-                    "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                                 {"role": "user", "content": USER_PROMPT_TEMPLATE.format(ingredients=ingredients)}]})
-                response.raise_for_status()
-                result = _normalize(_extract_json(response.json()["message"]["content"]))
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise ValueError("Проверьте Ollama и модель или выберите каталог.") from exc
-        return [dict(r, source="Ollama") for r in result]
-    if not settings.OPENROUTER_API_KEY:
-        raise ValueError("OPENROUTER_API_KEY не задан в переменных окружения")
+def _name_key(name):
+    return " ".join(name.casefold().replace("ё", "е").split())
 
-    headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "HTTP-Referer": "http://localhost:5173",
-        "X-Title": "Home Chef",
-    }
 
+def _normalize(parsed, previous=()):
+    unique = {_name_key(r["name"]): r for r in previous}
+    for dish in Menu.model_validate(parsed).recipes:
+        key = _name_key(dish.name)
+        if key:
+            unique.setdefault(key, dict(dish.model_dump(), source="Qwen3 8B"))
+    return list(unique.values())
+
+
+async def _stream_menu(client, payload, disconnected=None):
+    parts = []
+    async with client.stream("POST", URL, json=payload) as response:
+        response.raise_for_status()
+        async for line in response.aiter_lines():
+            if disconnected and await disconnected():
+                raise ValueError("Запрос отменён.")
+            if not line:
+                continue
+            event = json.loads(line)
+            if "error" in event:
+                raise ValueError(event["error"])
+            parts.append(event.get("message", {}).get("content", ""))
+            if event.get("done"):
+                return Menu.model_validate_json("".join(parts))
+    raise ValueError("Ответ прерван")
+
+
+async def generate_recipes(ingredients: str, disconnected=None) -> list[dict]:
     payload = {
-        "model": settings.OPENROUTER_MODEL,
+        "model": MODEL, "stream": True, "think": False, "keep_alive": "30m",
+        "format": Menu.model_json_schema(),
+        "options": {"temperature": 0.55, "num_ctx": 8192, "num_predict": 5800},
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": USER_PROMPT_TEMPLATE.format(ingredients=ingredients)},
+            {"role": "system", "content": PROMPT},
+            {"role": "user", "content": "Продукты: " + ingredients},
         ],
-        "temperature": 0.7,
     }
-
     try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            response = await client.post(settings.OPENROUTER_URL, headers=headers, json=payload)
+        async with asyncio.timeout(480), httpx.AsyncClient(
+            timeout=httpx.Timeout(90, connect=5), trust_env=False
+        ) as client:
+            recipes = []
+            for _ in range(2):
+                menu = await _stream_menu(client, payload, disconnected)
+                recipes = _normalize(menu, recipes)
+                if len(recipes) >= 5:
+                    return recipes[:6]
+                payload["messages"].append({
+                    "role": "user",
+                    "content": "Предложи ещё 6 блюд. Исключи: " + ", ".join(r["name"] for r in recipes),
+                })
+            raise ValueError("Недостаточно разных блюд")
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise ValueError("Установите модель командой ollama pull qwen3:8b или выберите каталог.") from exc
+        raise ValueError("Ошибка локальной модели. Попробуйте ещё раз или выберите каталог.") from exc
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        raise ValueError("Qwen не успела завершить подбор. Повторите запрос или выберите каталог.") from exc
     except httpx.HTTPError as exc:
-        raise ValueError(f"Ошибка соединения с OpenRouter: {exc}") from exc
-
-    if response.status_code != 200:
-        raise ValueError(f"OpenRouter вернул {response.status_code}")
-
-    try:
-        data = response.json()
-    except Exception as exc:
-        raise ValueError(f"Некорректный JSON-ответ от OpenRouter: {exc}") from exc
-
-    try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError) as exc:
-        raise ValueError("Неожиданный формат ответа OpenRouter") from exc
-
-    parsed = _extract_json(content)
-    return [dict(r, source="OpenRouter") for r in _normalize(parsed)]
+        raise ValueError("Нет ответа от Ollama. Запустите её на Mac или выберите каталог.") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ValueError("Не удалось проверить состав блюд. Уточните продукты или выберите каталог.") from exc

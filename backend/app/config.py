@@ -10,11 +10,6 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./smart_fridge.db"
 
-    OLLAMA_URL: str = "http://127.0.0.1:11434/api/chat"
-    OLLAMA_MODEL: str = "qwen3:8b"
-    OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "qwen/qwen3-coder:free"
-    OPENROUTER_URL: str = "https://openrouter.ai/api/v1/chat/completions"
 
     ADMIN_EMAIL: str = "admin@example.com"
     ADMIN_PASSWORD: str = "change-this-admin-password"

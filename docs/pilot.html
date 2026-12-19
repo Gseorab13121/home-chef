@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Home Chef — протокол пилота</title>
+<style>body{max-width:1220px;margin:40px auto;background:#fff7e5;font:16px/1.5 system-ui;color:#222;padding:0 24px}h1,h2{color:#24369e}table{width:100%;table-layout:fixed;border-collapse:collapse}th,td{text-align:left;padding:7px;border:1px solid #bcae93}th{font-size:14px}input,textarea,select{box-sizing:border-box;width:100%;font:inherit;border:1px solid #bcae93;background:white;padding:6px}textarea{height:90px}output{display:block;background:#ffdb58;padding:16px;font-weight:bold;margin:24px 0}button{background:#2036aa;color:white;padding:14px 24px;border:0;border-radius:20px;cursor:pointer}@media print{button{display:none}body{margin:0}}</style>
+<h1>Home Chef · Протокол пилота</h1>
+<p>До показа приложения спросите, когда человек в последний раз выбирал блюдо из остатков, как искал рецепт и где потерял время. Запишите ответ без имени. Укажите фактическую дату разговора.</p>
+<p>Задание — найти блюдо без покупки продуктов и назвать калории на одну из двух равных порций. Используйте два сопоставимых набора и чередуйте порядок способов. Например, яйца, сыр и томаты для одного задания, хлеб, сыр и томаты для другого. Время измеряйте от получения задания до ответа. Не подсказывайте.</p>
+<table><colgroup><col style="width:5%"><col style="width:24%"><col style="width:11%"><col style="width:11%"><col style="width:15%"><col></colgroup><thead><tr><th>Код</th><th>Дата, опыт и порядок заданий</th><th>Обычно, с</th><th>Home Chef, с</th><th>Верно без помощи?</th><th>Трудность, исправление и повторная проверка</th></tr></thead><tbody></tbody></table>
+<output></output><p>Учитываются строки с двумя положительными значениями времени и выбранным ответом. Неудачные попытки фиксируйте тоже. Выводы относятся только к участникам пилота.</p>
+<button onclick="save()">Скачать протокол</button>
+<script>
+const body=document.querySelector('tbody'),out=document.querySelector('output')
+for(let i=1;i<=5;i++)body.insertRow().innerHTML='<td>0'+i+'</td><td><textarea></textarea></td><td><input type="number" min="1"></td><td><input type="number" min="1"></td><td><select><option>—</option><option>Да</option><option>Нет</option></select></td><td><textarea></textarea></td>'
+const fields=[...document.querySelectorAll('textarea,input,select')]
+const key='homechef-pilot-v1'
+try{JSON.parse(localStorage.getItem(key)||'[]').forEach((v,i)=>fields[i].value=v)}catch{}
+const rows=()=>[...body.rows].map(r=>[...r.querySelectorAll('textarea,input,select')].map(e=>e.value))
+function median(ns){ns.sort((a,b)=>a-b);return (ns[Math.floor(ns.length/2)]+ns[Math.floor((ns.length-1)/2)])/2}
+function update(){
+ const done=rows().filter(r=>+r[1]>0&&+r[2]>0&&r[3]!=='—')
+ out.textContent=done.length?'Заполнено '+done.length+' из 5. Медиана обычного поиска — '+median(done.map(r=>+r[1]))+' с, Home Chef — '+median(done.map(r=>+r[2]))+' с. Справились без помощи — '+done.filter(r=>r[3]==='Да').length+' из '+done.length+'.':'Замеров пока нет.'
+ try{localStorage.setItem(key,JSON.stringify(fields.map(e=>e.value)))}catch{out.textContent+=' Сохранение в браузере недоступно. Скачайте протокол.'}
+}
+function save(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out.textContent+'\n'+rows().map((r,i)=>'\n0'+(i+1)+'\n'+r.map((v,j)=>document.querySelectorAll('th')[j+1].textContent+' — '+v).join('\n')).join('\n')],{type:'text/plain;charset=utf-8'}));a.download='HomeChef-pilot.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+document.oninput=update;update()
+</script></html>
